@@ -48,6 +48,20 @@ def normalize_tf(tf: str) -> str:
     return s
 
 
+def warn_if_stale_prices(log, path, dates, max_age_days: int = 7) -> None:
+    """Log a warning when the newest price date in `dates` is older than max_age_days (calendar days)."""
+    import pandas as pd
+
+    d = pd.to_datetime(pd.Series(dates), errors="coerce").dropna()
+    if d.empty:
+        return
+    newest = d.max()
+    newest = newest.tz_localize(None) if newest.tzinfo is not None else newest
+    age = (pd.Timestamp.utcnow().tz_localize(None).normalize() - newest.normalize()).days
+    if age > max_age_days:
+        log.warning("STALE prices: %s newest=%s age=%dd > %dd", path, newest.date().isoformat(), age, max_age_days)
+
+
 def validate_tf_combo(step: str, *, tf: Optional[str] = None, htf: Optional[str] = None, ltf: Optional[str] = None) -> str:
     """
     Validate and normalize timeframe combinations per step.

@@ -22,7 +22,7 @@ echo "[run] themes=${THEMES} out=${OUT} htf=${HTF} step2_tf=${STEP2_TF}"
 
 "${PYTHON}" -m pipeline.step1_collect --themes "${THEMES}" --holdings ssga --out "${OUT}" --loglevel "${LOGLEVEL}"
 
-"${PYTHON}" -m pipeline.step2_prices --themes "${THEMES}" --out "${OUT}" --contracts "${CONTRACTS}" --tf "${STEP2_TF}" --lookback "${LOOKBACK}" --loglevel "${LOGLEVEL}"
+"${PYTHON}" -m pipeline.step2_prices --themes "${THEMES}" --out "${OUT}" --contracts "${CONTRACTS}" --tf "${STEP2_TF},${HTF}" --lookback "${LOOKBACK}" --loglevel "${LOGLEVEL}"
 
 "${PYTHON}" -m pipeline.step2_env --themes "${THEMES}" --out "${OUT}" --timeframe "${STEP2_TF}" --loglevel "${LOGLEVEL}"
 

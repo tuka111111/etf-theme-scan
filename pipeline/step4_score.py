@@ -15,7 +15,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import pandas as pd
 from jsonschema import Draft202012Validator
 
-from .common import ensure_dir, now_utc_iso, parse_csv_list, validate_tf_combo
+from .common import ensure_dir, now_utc_iso, parse_csv_list, validate_tf_combo, warn_if_stale_prices
 from .io_step1 import group_symbols_by_theme, load_universe
 
 LOG = logging.getLogger(__name__)
@@ -159,6 +159,7 @@ def _load_step2_prices(theme: str, out_dir: Path, tf: str) -> Dict[str, pd.DataF
         df = df[df["status"] == "ok"]
     df["date"] = pd.to_datetime(df["date"])
     df = df.dropna(subset=["date"])
+    warn_if_stale_prices(LOG, path, df["date"])
     df = df.sort_values(["symbol", "date"])
     for col in ["open", "high", "low", "close", "volume"]:
         if col in df.columns:
