@@ -1,25 +1,21 @@
 #!/usr/bin/env bash
 
-# Launch Streamlit apps (Step5 + Step10) in background with simple logging.
-# Usage: ./run_streamlit.sh [port_step5] [port_step10]
-# Default ports: 8501 (Step5), 8502 (Step10)
+# Launch unified Streamlit app in background with simple logging.
+# Usage: ./run_streamlit.sh [port]
+# Default port: 8501
 
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LOG_DIR="${ROOT_DIR}/out/logs"
-APP_STEP5="${ROOT_DIR}/app/streamlit_app.py"
-APP_STEP10="${ROOT_DIR}/pipeline/step10_dashboard.py"
+APP_MAIN="${ROOT_DIR}/app/main.py"
 
 mkdir -p "${LOG_DIR}"
 
 CMD="${1:-start}"
-PORT_STEP5="${2:-8501}"
-PORT_STEP10="${3:-8502}"
-PID_FILE_STEP5="${LOG_DIR}/streamlit_step5_${PORT_STEP5}.pid"
-PID_FILE_STEP10="${LOG_DIR}/streamlit_step10_${PORT_STEP10}.pid"
-LOG_FILE_STEP5="${LOG_DIR}/streamlit_step5_${PORT_STEP5}.log"
-LOG_FILE_STEP10="${LOG_DIR}/streamlit_step10_${PORT_STEP10}.log"
+PORT="${2:-8501}"
+PID_FILE="${LOG_DIR}/streamlit_${PORT}.pid"
+LOG_FILE="${LOG_DIR}/streamlit_${PORT}.log"
 
 # Use local venv under stock/.venv if present; else system python
 if [ -x "${ROOT_DIR}/.venv/bin/python" ]; then
@@ -41,27 +37,18 @@ stop_proc() {
 }
 
 if [ "${CMD}" = "--stop" ] || [ "${CMD}" = "stop" ]; then
-  stop_proc "${PID_FILE_STEP5}"
-  stop_proc "${PID_FILE_STEP10}"
-  echo "Stopped streamlit on ports ${PORT_STEP5}, ${PORT_STEP10}"
+  stop_proc "${PID_FILE}"
+  echo "Stopped streamlit on port ${PORT}"
   exit 0
 fi
 
 # stop any existing instance on this port before starting
-stop_proc "${PID_FILE_STEP5}"
-stop_proc "${PID_FILE_STEP10}"
+stop_proc "${PID_FILE}"
 
-echo "Starting Step5 app on port ${PORT_STEP5} (log: ${LOG_FILE_STEP5})"
-nohup "${PY}" -m streamlit run "${APP_STEP5}" --server.port "${PORT_STEP5}" --server.headless true \
-  > "${LOG_FILE_STEP5}" 2>&1 &
+echo "Starting unified app on port ${PORT} (log: ${LOG_FILE})"
+nohup "${PY}" -m streamlit run "${APP_MAIN}" --server.port "${PORT}" --server.headless true \
+  > "${LOG_FILE}" 2>&1 &
 
-echo $! > "${PID_FILE_STEP5}"
-echo "Step5 PID $(cat "${PID_FILE_STEP5}")"
-
-echo "Starting Step10 dashboard on port ${PORT_STEP10} (log: ${LOG_FILE_STEP10})"
-nohup "${PY}" -m streamlit run "${APP_STEP10}" --server.port "${PORT_STEP10}" --server.headless true -- --out out \
-  > "${LOG_FILE_STEP10}" 2>&1 &
-
-echo $! > "${PID_FILE_STEP10}"
-echo "Step10 PID $(cat "${PID_FILE_STEP10}")"
-echo "To stop: ./run_streamlit.sh --stop ${PORT_STEP5} ${PORT_STEP10}"
+echo $! > "${PID_FILE}"
+echo "PID $(cat "${PID_FILE}")"
+echo "To stop: ./run_streamlit.sh --stop ${PORT}"

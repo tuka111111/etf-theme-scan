@@ -1,0 +1,6 @@
+ticker,sector,total_score,momentum_score,volume_score,rs_score,setup_type,entry_price,stop_price,target_price,trigger_count,max_trigger_count
+XME,XME系,82,78,70,85,breakout,45.2,42.8,52,3,5
+XBI,XBI系,76,73,68,74,pullback,91.5,87,102,2,5
+SMH,SMH系,88,84,80,90,trend,210,198,235,4,5
+URA,XME系,70,65,72,68,reversal,26.4,24.9,30.5,1,5
+IBB,XBI系,64,60,62,66,range,120,114,135,1,5

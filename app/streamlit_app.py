@@ -519,5 +519,33 @@ def main() -> None:
         _decision_log_view(out_root)
 
 
+def render_step5_tab() -> None:
+    st.title("Step5 / Decision View")
+
+    base_out_str = st.sidebar.text_input(
+        "Out directory",
+        value="out/step5_dashboard",
+        key="step5_out_dir",
+    )
+    if st.sidebar.button("Reload data", key="step5_reload"):
+        st.cache_data.clear()
+
+    base_out = Path(base_out_str)
+    out_root = base_out.parent if base_out.name == "step5_dashboard" else Path("out")
+
+    view = st.sidebar.radio(
+        "View",
+        ["Dashboard", "Decision View", "Decision Log"],
+        index=0,
+        key="step5_view",
+    )
+    if view == "Dashboard":
+        _dashboard_view(base_out)
+    elif view == "Decision View":
+        _decision_view(base_out, out_root)
+    else:
+        _decision_log_view(out_root)
+
+
 if __name__ == "__main__":
     main()
