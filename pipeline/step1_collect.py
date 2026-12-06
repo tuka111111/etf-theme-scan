@@ -79,6 +79,9 @@ def _read_ssga_tickers_from_xlsx(xlsx_path: Path) -> List[str]:
     for v in vals:
         if not v:
             continue
+        if v in {"2200963D", "2200964D"}:
+            LOG.warning("Skipping non-ticker SSGA holding code: %s", v)
+            continue
         # Drop obvious non-tickers
         if len(v) > 12:
             continue

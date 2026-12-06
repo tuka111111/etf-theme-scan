@@ -129,3 +129,23 @@ Disclaimer
 
 本ツールは 投資助言を目的としません。
 出力結果は教育・分析目的のみで使用してください。
+
+---
+
+## 運用ドキュメント
+
+Step6 以降の判断・記録・検証・日次表示は、以下の文書を参照してください。
+
+- [シーケンス図](pipeline/docs/sequence.md)
+- [状態遷移図](pipeline/docs/state-transition.md)
+- [設計書](pipeline/docs/design.md)
+- [変数一覧](pipeline/docs/variables.md)
+- [用語集](pipeline/docs/glossary.md)
+
+運用上の最重要ルール:
+
+- 判断ロジックの源泉は `pipeline/step6_decision.py` のみ。
+- Step7 以降は Step6 の判断を変更しない。
+- `out/` の通常出力は append-only。`*_latest` は最新参照用の例外。
+- ENTER 候補は Step6 の `picks.ENTER` だけを正とする。
+- 結論は「執行してよい（ENTER候補）」または「今日は何もしない日です（NO TRADE）」に限定する。

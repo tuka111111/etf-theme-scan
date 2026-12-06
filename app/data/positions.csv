@@ -1,0 +1,3 @@
+ticker,quantity,avg_price,current_price,stop_price,target_1,target_2,trailing_active
+SMH,20,205,214.5,198,225,235,True
+XBI,15,90,92.5,86,98,104,False
