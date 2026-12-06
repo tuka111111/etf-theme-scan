@@ -1,0 +1,33 @@
+version: 1
+
+project:
+  name: stock
+  repo_root: .
+
+runtime:
+  python_bin: ../.venv/bin/python
+
+tasks:
+  queue_dir: task/queue
+  running_dir: task/running
+  done_dir: task/done
+  failed_dir: task/failed
+  reports_dir: task/reports
+  lock_file: task/.codex_runner.lock
+
+watch:
+  interval_sec: 5
+
+checks:
+  commands:
+    - name: pytest
+      run:
+        - ../.venv/bin/python
+        - -m
+        - pytest
+        - -q
+      required: true
+
+notifications:
+  enabled: true
+  title: Codex Runner

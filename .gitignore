@@ -17,5 +17,5 @@ ranking_SMH.csv
 run_pipeline.log
 doc/Step6_7_10_Launchd.md
 doc/Step10_LaunchAgent.md
-
+task/
 #.github/
