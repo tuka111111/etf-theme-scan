@@ -13,7 +13,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import pandas as pd
 
-from .common import ensure_dir, parse_csv_list, validate_tf_combo
+from .common import ensure_dir, parse_csv_list, validate_tf_combo, warn_if_stale_prices
 from .io_step1 import group_symbols_by_theme, load_universe
 from .validate import must_validate
 
@@ -52,6 +52,8 @@ def _read_step2_prices(theme: str, out_dir: Path, tf: str) -> Dict[str, pd.Serie
     # ensure date sorted and unique per symbol
     df["date"] = pd.to_datetime(df["date"])
     df = df.dropna(subset=["date"])
+    warn_if_stale_prices(LOG, path, df["date"])
+
     df = df.sort_values(["symbol", "date"])
     # enforce numeric close; drop rows that cannot be parsed
     df["close"] = pd.to_numeric(df.get("close"), errors="coerce")

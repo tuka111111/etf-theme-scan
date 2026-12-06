@@ -13,7 +13,7 @@ from typing import Dict, List, Optional, Sequence
 
 import pandas as pd
 
-from .common import ensure_dir, now_utc_iso, parse_csv_list, validate_tf_combo
+from .common import ensure_dir, now_utc_iso, parse_csv_list, uniq_keep_order, validate_tf_combo
 from .io_step1 import group_symbols_by_theme, load_universe
 from .validate import must_validate
 
@@ -125,7 +125,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--out", required=True, help="Output directory (expects Step1 universe)")
     ap.add_argument("--contracts", default="./contracts", help="Contracts directory for JSON Schema")
     ap.add_argument("--lookback", default="260", help="Lookback days (default: 260)")
-    ap.add_argument("--tf", default="1D", help="Timeframe (default: 1D)")
+    ap.add_argument("--tf", default="1D", help="Timeframe, or comma-separated list e.g. 1D,1H (default: 1D)")
     ap.add_argument("--loglevel", default="INFO", help="Logging level")
     args = ap.parse_args(argv)
 
@@ -140,7 +140,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except Exception:
         lookback_days = 260
 
-    tf = validate_tf_combo("step2", tf=args.tf)
+    tfs = uniq_keep_order(validate_tf_combo("step2", tf=t) for t in parse_csv_list(args.tf))
+    if not tfs:
+        raise SystemExit("Provide --tf")
     out_dir = ensure_dir(args.out)
     prices_dir = ensure_dir(out_dir / "step2_prices")
 
@@ -149,7 +151,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     schema_path = Path(args.contracts) / "step2_prices.schema.json"
 
-    for theme in themes:
+    for tf, theme in [(tf, theme) for tf in tfs for theme in themes]:
         symbols = sym_by_theme.get(theme, [])
         if theme not in symbols:
             symbols = symbols + [theme]
