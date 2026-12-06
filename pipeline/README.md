@@ -10,3 +10,13 @@ Rules:
 
 If a change outside this directory seems necessary:
 → STOP and report the reason instead of editing.
+
+## Pipeline Documents
+
+- [シーケンス図](docs/sequence.md)
+- [状態遷移図](docs/state-transition.md)
+- [設計書](docs/design.md)
+- [変数一覧](docs/variables.md)
+- [用語集](docs/glossary.md)
+
+These documents describe the Step6-Step10 operating boundary. Step6 is the only decision source; Step7 and later steps only log, validate, summarize, alert, or display.

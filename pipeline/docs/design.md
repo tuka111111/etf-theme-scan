@@ -1,0 +1,163 @@
+# 設計書
+
+## 目的
+
+このプロジェクトは ETF / Theme ベースのスコアリングと意思決定を日次運用に落とし込むためのパイプラインである。目的は、毎日同じ判断フローへ入り、ENTER 候補または NO TRADE を迷わず確認できる状態を作ること。
+
+## 設計原則
+
+- 判断ロジックの唯一の源泉は Step6。
+- Step7 以降は判断を変更しない。
+- 出力は append-only を基本とし、`*_latest` だけは最新参照用に上書きする。
+- 既存 CSV / JSON の列順、意味、`schema_version` は削除・変更しない。
+- 失敗時は silent fail せず、例外、ログ、または出力フィールドに reason を残す。
+- コードや文書に private なローカルパスやユーザー名を含めない。
+
+## コンポーネント責務
+
+| Step | Entry point | 責務 | 判断変更 |
+|---|---|---|---|
+| Step6 | `pipeline/step6_decision.py` | dashboard と設定から BUY / WATCH / AVOID を確定する | 可 |
+| Step7 | `pipeline/step7_trade_append.py` | 実行・見送り・出口などの行動を追記する | 不可 |
+| Step8 | `pipeline/step8_validation_score.py` | 過去判断と価格からスコア有効性を検証する | 不可 |
+| Step9 | `pipeline/step9_config_wizard.py` など | 人間が設定を調整する | 設定変更のみ |
+| Step10 | `pipeline/step10_daily_runner.py` | 日次サマリ、逸脱、通知ログ、watchlist を生成する | 不可 |
+| Dashboard | `pipeline/step10_dashboard.py` | Step10 出力を読むだけで表示する | 不可 |
+
+## 入出力契約
+
+関連図:
+
+- [シーケンス図](sequence.md)
+- [状態遷移図](state-transition.md)
+
+### Step6 Decision
+
+Input:
+
+- `out/step5_dashboard/dashboard.csv`
+- `config/scoring.yaml`
+- `config/rules.yaml`
+
+Output:
+
+- `out/step6_decision/decision_YYYY-MM-DD.json`
+- `out/step6_decision/decision_YYYY-MM-DD.csv`
+- `out/step6_decision/decision_latest.json`
+- `out/step6_decision/decision_latest.csv`
+- `out/step6_decision/history/decision_YYYY-MM-DD.json`
+- `out/step6_decision/rollup_14d.json`
+
+主な処理:
+
+- ETF 行から `risk_mode` を決める。
+- `RISK_OFF` の場合は `tradable_themes` を空にする。
+- `tradable_themes` に含まれる銘柄だけを候補にする。
+- `score_total`、`thresholds`、`rules`、`flags`、`env_bias` から `score_adjusted` と bucket を決める。
+- BUY は出力 bucket では `ENTER` として扱う。
+
+### Step7 Trade Append
+
+Input:
+
+- CLI 引数の `theme` / `symbol` / `action` / `notes`
+- 任意で `out/step5_dashboard/dashboard.csv`
+- 内部関数では `out/step6_decision/decision_latest.json` を参照可能
+
+Output:
+
+- `out/step7_trades/trade_actions_YYYY-MM-DD.csv`
+
+主な処理:
+
+- `ENTER` / `WATCH` / `SKIP` / `EXIT` の行動を追記する。
+- 同一 symbol/date/decision_id/action/notes の重複はエラーにする。
+- 既存 active 行がある場合は obsolete 行を追加し、新しい active 行を追記する。
+- 既存カラムは維持し、追加情報は末尾カラムとして扱う。
+
+### Step8 Score Validation
+
+Note:
+
+- AGENTS の primary entry point では `pipeline/step8_validate_score.py` とされているが、現行リポジトリに存在する実装は `pipeline/step8_validation_score.py`。
+- 実行時は現行ファイル名を使う。将来 canonical 名の wrapper を追加する場合も、下記の入出力契約は維持する。
+
+Input:
+
+- `--decision_csv`
+- `--prices_dir`
+
+Output:
+
+- `out/step8_validation/score_validation.csv`
+- `out/step8_validation/validation_meta.json`
+- `out/step8_validation/score_threshold_rationale.md`
+
+主な処理:
+
+- BUY 判断だけを検証対象にする。
+- horizon ごとの将来 return を計算する。
+- `score_bucket`、`env`、`flag` 単位で `avg_return` / `win_rate` / `sample` / `median_return` を集計する。
+- 集計結果は当日判断に反映しない。
+
+### Step10 Daily Runner
+
+Input:
+
+- `out/step6_decision/decision_latest.json`
+- `out/step7_trades/trade_actions_*.csv`
+- `config/rules.yaml`
+- `config/step10_alerts.yaml`
+
+Output:
+
+- `out/step10_daily/summary_YYYY-MM-DD.json`
+- `out/step10_daily/summary_latest.json`
+- `out/step10_daily/deviation_YYYY-MM-DD.json`
+- `out/step10_daily/deviation_latest.json`
+- `out/step10_daily/watchlist_enter_YYYY-MM-DD.txt`
+- `out/step10_daily/watchlist_enter_latest.txt`
+- `out/step10_daily/alerts.jsonl`
+
+主な処理:
+
+- `picks.ENTER` を ENTER 候補の唯一ソースとして読む。
+- `summary` に ENTER 件数、NO TRADE 理由、agent checklist をまとめる。
+- Step7 の ENTER 行と Step6 の ENTER 候補を突合し、逸脱を検出する。
+- `alerts.jsonl` は event_id / dedup_key で二重送信を防ぐ。
+- 通知送信は `--send` と `config/step10_alerts.yaml` の両方で許可された場合だけ行う。
+
+### Step10 Dashboard
+
+Input:
+
+- `out/step10_daily/summary_latest.json`
+- `out/step10_daily/deviation_latest.json`
+- `out/step10_daily/alerts.jsonl`
+
+Output:
+
+- なし
+
+主な処理:
+
+- Streamlit で Step10 出力を表示する。
+- JSON 欠損や破損でも画面全体を落とさない。
+- `NO TRADE` と `ENTER候補` を最上位に表示する。
+
+## 実行例
+
+```bash
+python -m pipeline.step6_decision --out out --dashboard out/step5_dashboard/dashboard.csv --config-dir config --horizon 20D
+python -m pipeline.step7_trade_append --out out --theme SMH --symbol NVDA --action ENTER --notes "manual"
+python pipeline/step8_validation_score.py --decision_csv out/step6_decision/decision_latest.csv --prices_dir out/prices --out_dir out/step8_validation
+python pipeline/step10_daily_runner.py --out out --window-days 7
+streamlit run pipeline/step10_dashboard.py -- --out out
+```
+
+## 安全性
+
+- `decision_latest.json` の意味は Step7 以降で変更しない。
+- `trade_actions_*.csv` の既存列順は変更しない。
+- `alerts.jsonl` は append-only。再実行時は同じ event_id を追記しない。
+- private path は `_relative_path`、`_safe_path`、`_short_path` などで画面・通知上の露出を抑制する。
