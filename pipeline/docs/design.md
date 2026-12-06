@@ -24,6 +24,11 @@
 | Step10 | `pipeline/step10_daily_runner.py` | 日次サマリ、逸脱、通知ログ、watchlist を生成する | 不可 |
 | Dashboard | `pipeline/step10_dashboard.py` | Step10 出力を読むだけで表示する | 不可 |
 
+## 時間足
+
+- 個別銘柄のスコア（`step3_env` / `step3_trend` / `step3_regime` / `step4_score`）は 1H 足（`HTF=1H`）で計算する。テーマ ETF の地合い（Step2 env / `step3_etf_env` → `risk_mode`・`tradable_themes`）は日足（`STEP2_TF=1D`）で判定する。これは意図した設計であり、`HTF` を 1D に変えて揃えない。
+- 閾値の `1D` / `5D` / `20D` は検証 horizon（期間）であり、足の種類ではない。
+
 ## 入出力契約
 
 関連図:
