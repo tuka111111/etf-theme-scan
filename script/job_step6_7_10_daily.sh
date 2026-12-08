@@ -18,7 +18,24 @@ LOG_DIR="${PROJECT_ROOT}/logs/launchd"
 
 cd "${PROJECT_ROOT}"
 
-exec >> "${LOG_DIR}/step6_7_10_daily.out.log" 2>>"${LOG_DIR}/step6_7_10_daily.err.log"
+ERR_LOG="${LOG_DIR}/step6_7_10_daily.err.log"
+LOG_OFFSET=0
+[[ -f "${ERR_LOG}" ]] && LOG_OFFSET=$(wc -c < "${ERR_LOG}")
+LOG_OFFSET=$((LOG_OFFSET))
+
+exec >> "${LOG_DIR}/step6_7_10_daily.out.log" 2>>"${ERR_LOG}"
+
+# On a non-zero exit, record RUN_FAILED in alerts.jsonl and notify (same gate as step10).
+notify_failure() {
+  local rc=$?
+  if [[ ${rc} -ne 0 ]]; then
+    "${PYTHON}" -m pipeline.step10_failure_notice --out "${OUT:-./out}" --exit-code "${rc}" \
+      --err-log "${ERR_LOG}" --log-offset "${LOG_OFFSET}" --send \
+      || echo "[job] failure notice failed" >&2
+  fi
+  exit "${rc}"
+}
+trap notify_failure EXIT
 
 VENV_ROOT="${VENV_DIR}"
 if [[ ! -x "${VENV_ROOT}/bin/activate" ]]; then
