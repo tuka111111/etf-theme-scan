@@ -124,13 +124,17 @@ def _build_rows_for_symbol(theme: str, symbol: str, tf: str, lookback_days: int)
     return rows
 
 
+def _latest_row(rows: List[Dict]) -> Optional[Dict]:
+    """The symbol's newest bar. Intraday rows share one date per day, so ties go to the
+    later row (rows keep Yahoo's time order); max() alone would return the day's first bar."""
+    dated = [(r["date"], i, r) for i, r in enumerate(rows) if r.get("date")]
+    return max(dated, key=lambda t: (t[0], t[1]))[2] if dated else None
+
+
 def _incomplete_latest_date(rows: List[Dict]) -> str:
     """Date of the symbol's newest bar if that bar has no OHLC yet, else ""."""
-    dated = [r for r in rows if r.get("date")]
-    if not dated:
-        return ""
-    latest = max(dated, key=lambda r: r["date"])
-    return latest["date"] if latest.get("error_reason") == "incomplete_bar" else ""
+    latest = _latest_row(rows)
+    return latest["date"] if latest and latest.get("error_reason") == "incomplete_bar" else ""
 
 
 def _pending_incomplete(rows_by_sym: Dict[str, List[Dict]]) -> List[str]:
@@ -153,7 +157,15 @@ def _fetch_theme_rows(
         )
         time.sleep(wait_sec)
         for sym in pending:
-            rows_by_sym[sym] = _build_rows_for_symbol(theme, sym, tf, lookback_days)
+            fresh = _build_rows_for_symbol(theme, sym, tf, lookback_days)
+            fresh_latest, prev_latest = _latest_row(fresh), _latest_row(rows_by_sym[sym])
+            if fresh_latest is None or (prev_latest and fresh_latest["date"] < prev_latest["date"]):
+                # A failed or truncated re-download must not replace the bars we already have.
+                LOG.warning(
+                    "Re-download of %s tf=%s returned no newer data; keeping previous rows", sym, tf
+                )
+                continue
+            rows_by_sym[sym] = fresh
     still = _pending_incomplete(rows_by_sym)
     if still:
         LOG.warning(
