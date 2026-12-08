@@ -75,6 +75,10 @@ def _derive_etf_env(close: pd.Series) -> Tuple[str, str, float, Dict[str, float]
     return env_bias, trend_state, env_conf, debug
 
 
+class IncompleteLatestBarError(RuntimeError):
+    """The ETF's newest daily bar exists but is not usable (e.g. not finalized by the data source)."""
+
+
 def _read_step2_prices(theme: str, out_dir: Path) -> pd.Series:
     path = out_dir / "step2_prices" / f"prices_{theme}_1D.csv"
     if not path.exists():
@@ -86,6 +90,7 @@ def _read_step2_prices(theme: str, out_dir: Path) -> pd.Series:
     df = df[df["symbol"] == theme.upper()]
     if df.empty:
         raise ValueError(f"No price rows for ETF symbol={theme} in {path}")
+    latest_raw = pd.to_datetime(df["date"], errors="coerce").max()
     if "status" in df.columns:
         df = df[df["status"] == "ok"]
     df["date"] = pd.to_datetime(df["date"])
@@ -95,6 +100,11 @@ def _read_step2_prices(theme: str, out_dir: Path) -> pd.Series:
     df = df.dropna(subset=["close"])
     if df.empty:
         raise ValueError(f"No usable close prices for theme={theme}")
+    if pd.notna(latest_raw) and df["date"].max() < latest_raw:
+        raise IncompleteLatestBarError(
+            f"ETF {theme} latest daily bar {latest_raw.date()} has no usable close "
+            f"(last usable {df['date'].max().date()}) in {path}; refusing to build env on stale data"
+        )
     s = pd.Series(df["close"].astype(float).values, index=df["date"])
     return s[~s.index.duplicated(keep="last")]
 
@@ -121,6 +131,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     for theme in themes:
         try:
             close = _read_step2_prices(theme, out_dir)
+        except IncompleteLatestBarError as e:
+            # Fail loudly: continuing would date the whole decision to the previous bar.
+            LOG.error("%s", e)
+            raise SystemExit(f"step3_etf_env: {e}")
         except Exception as e:
             LOG.warning("Skipping theme=%s due to missing/invalid ETF prices: %s", theme, e)
             continue
