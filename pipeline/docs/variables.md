@@ -86,6 +86,9 @@
 | `win_rate` | return が正だった比率 |
 | `sample` | サンプル数 |
 | `median_return` | return 中央値 |
+| `return_basis` | return の定義。`symbol_close_to_close` = 各 BUY pick 自身の asof_date 終値 → N 営業日後終値（追加列） |
+
+`score_validation_picks.csv`（pick × horizon 明細）: `asof_date, symbol, theme, score_total, env, flags, horizon, entry_date, entry_close, exit_date, exit_close, return, return_basis`
 
 ## Step10 summary JSON
 
