@@ -183,6 +183,44 @@ def _build_series(df: pd.DataFrame) -> Dict[Optional[str], _Series]:
     return out
 
 
+def _load_decision_history(history_dir: Path) -> pd.DataFrame:
+    """Flatten Step6 history JSONs (decision_<date>.json) into decision rows.
+
+    Each file carries asof_date_utc and picks as {group: [pick, ...]}.
+    """
+    files = sorted(history_dir.glob("decision_*.json"))
+    if not files:
+        raise SystemExit(f"no decision_*.json in history dir: {history_dir}")
+    rows: List[Dict[str, object]] = []
+    for f in files:
+        try:
+            doc = json.loads(f.read_text(encoding="utf-8"))
+        except Exception as e:
+            LOG.warning("skip unreadable history file %s: %s", f, e)
+            continue
+        asof = doc.get("asof_date_utc")
+        picks = doc.get("picks") or {}
+        groups = picks.values() if isinstance(picks, dict) else [picks]
+        for group in groups:
+            for pick in group or []:
+                if not isinstance(pick, dict):
+                    continue
+                flags = pick.get("flags") or []
+                rows.append(
+                    {
+                        "asof_date": asof,
+                        "symbol": pick.get("symbol"),
+                        "theme": pick.get("theme"),
+                        "score_total": pick.get("score_total"),
+                        "action": pick.get("action"),
+                        "flags": ";".join(flags) if isinstance(flags, list) else flags,
+                        "env": pick.get("env"),
+                    }
+                )
+    df = pd.DataFrame(rows, columns=["asof_date", "symbol", "theme", "score_total", "action", "flags", "env"])
+    return df.drop_duplicates(subset=["asof_date", "symbol", "theme"], keep="last").reset_index(drop=True)
+
+
 def _iter_rows(df: pd.DataFrame) -> Iterable[Dict[str, object]]:
     for _, row in df.iterrows():
         yield row.to_dict()
@@ -215,7 +253,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "(close on asof_date -> close N trading bars later, same symbol)."
         )
     )
-    ap.add_argument("--decision_csv", required=True, help="Path to decision_latest.csv")
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--decision_csv", help="Path to a decision CSV (e.g. decision_latest.csv)")
+    src.add_argument(
+        "--decision_history_dir",
+        help="Step6 history dir with decision_<date>.json; validates every past pick",
+    )
     ap.add_argument("--prices_dir", required=True, help="Directory containing prices_<THEME>_1D.csv (rows per symbol)")
     ap.add_argument("--out_dir", required=True, help="Output directory")
     ap.add_argument("--horizons", default=",".join(str(h) for h in DEFAULT_HORIZONS))
@@ -226,11 +269,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     logging.basicConfig(level=getattr(logging, args.loglevel.upper(), logging.INFO))
 
-    decision_path = Path(args.decision_csv)
-    if not decision_path.exists():
-        raise SystemExit(f"decision csv not found: {decision_path}")
-
-    decisions = pd.read_csv(decision_path)
+    if args.decision_history_dir:
+        decision_path = Path(args.decision_history_dir)
+        if not decision_path.is_dir():
+            raise SystemExit(f"decision history dir not found: {decision_path}")
+        decisions = _load_decision_history(decision_path)
+    else:
+        decision_path = Path(args.decision_csv)
+        if not decision_path.exists():
+            raise SystemExit(f"decision csv not found: {decision_path}")
+        decisions = pd.read_csv(decision_path)
     required = {"asof_date", "symbol", "theme", "score_total", "action", "flags", "env"}
     missing = required - set(decisions.columns)
     if missing:
@@ -361,6 +409,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "schema_version": "step8_score_validation_v1",
         "generated_at_utc": _now_utc_iso(),
         "decision_csv": str(decision_path),
+        "decision_source": "history_dir" if args.decision_history_dir else "csv",
         "prices_dir": str(prices_dir),
         "horizons": horizons,
         "min_score": args.min_score,
