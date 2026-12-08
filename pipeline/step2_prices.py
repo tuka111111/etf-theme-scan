@@ -8,6 +8,8 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import math
+import time
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence
 
@@ -102,21 +104,63 @@ def _build_rows_for_symbol(theme: str, symbol: str, tf: str, lookback_days: int)
         if pd.isna(date_val):
             raise ValueError(f"NaN date for symbol={symbol} tf={tf}")
         date_iso = pd.to_datetime(date_val).date().isoformat()
-        rows.append(
-            {
-                "date": date_iso,
-                "symbol": symbol,
-                "theme": theme,
-                "timeframe": tf,
-                "open": _to_float(r.get("Open")),
-                "high": _to_float(r.get("High")),
-                "low": _to_float(r.get("Low")),
-                "close": _to_float(r.get("Close")),
-                "volume": _to_float(r.get("Volume"), default=0.0),
-                "status": "ok",
-            }
-        )
+        row = {
+            "date": date_iso,
+            "symbol": symbol,
+            "theme": theme,
+            "timeframe": tf,
+            "open": _to_float(r.get("Open")),
+            "high": _to_float(r.get("High")),
+            "low": _to_float(r.get("Low")),
+            "close": _to_float(r.get("Close")),
+            "volume": _to_float(r.get("Volume"), default=0.0),
+            "status": "ok",
+        }
+        # Yahoo can return a bar that has volume but no OHLC yet (not finalized).
+        if any(math.isnan(row[k]) for k in ("open", "high", "low", "close")):
+            row["status"] = "missing"
+            row["error_reason"] = "incomplete_bar"
+        rows.append(row)
     return rows
+
+
+def _incomplete_latest_date(rows: List[Dict]) -> str:
+    """Date of the symbol's newest bar if that bar has no OHLC yet, else ""."""
+    dated = [r for r in rows if r.get("date")]
+    if not dated:
+        return ""
+    latest = max(dated, key=lambda r: r["date"])
+    return latest["date"] if latest.get("error_reason") == "incomplete_bar" else ""
+
+
+def _pending_incomplete(rows_by_sym: Dict[str, List[Dict]]) -> List[str]:
+    # Only the theme's newest date is worth waiting for; an old gap (e.g. a delisted symbol) never fills.
+    newest = max((r["date"] for rows in rows_by_sym.values() for r in rows if r.get("date")), default="")
+    return [sym for sym, rows in rows_by_sym.items() if newest and _incomplete_latest_date(rows) == newest]
+
+
+def _fetch_theme_rows(
+    theme: str, symbols: Sequence[str], tf: str, lookback_days: int, retries: int, wait_sec: float
+) -> List[Dict]:
+    rows_by_sym = {sym: _build_rows_for_symbol(theme, sym, tf, lookback_days) for sym in symbols}
+    for attempt in range(1, retries + 1):
+        pending = _pending_incomplete(rows_by_sym)
+        if not pending:
+            break
+        LOG.warning(
+            "Incomplete latest bar theme=%s tf=%s symbols=%d (e.g. %s); retry %d/%d in %.0fs",
+            theme, tf, len(pending), ",".join(pending[:5]), attempt, retries, wait_sec,
+        )
+        time.sleep(wait_sec)
+        for sym in pending:
+            rows_by_sym[sym] = _build_rows_for_symbol(theme, sym, tf, lookback_days)
+    still = _pending_incomplete(rows_by_sym)
+    if still:
+        LOG.warning(
+            "Incomplete latest bar remains theme=%s tf=%s symbols=%d (e.g. %s); rows kept with status=missing",
+            theme, tf, len(still), ",".join(still[:5]),
+        )
+    return [r for sym in symbols for r in rows_by_sym[sym]]
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -126,6 +170,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--contracts", default="./contracts", help="Contracts directory for JSON Schema")
     ap.add_argument("--lookback", default="260", help="Lookback days (default: 260)")
     ap.add_argument("--tf", default="1D", help="Timeframe, or comma-separated list e.g. 1D,1H (default: 1D)")
+    ap.add_argument("--incomplete-retries", type=int, default=3,
+                    help="Re-download symbols whose latest bar has no OHLC yet, up to N times (default: 3)")
+    ap.add_argument("--incomplete-wait", type=float, default=300.0,
+                    help="Seconds to wait before each re-download (default: 300)")
     ap.add_argument("--loglevel", default="INFO", help="Logging level")
     args = ap.parse_args(argv)
 
@@ -159,9 +207,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             LOG.warning("No symbols for theme=%s; skipping.", theme)
             continue
 
-        records: List[Dict] = []
-        for sym in symbols:
-            records.extend(_build_rows_for_symbol(theme, sym, tf, lookback_days))
+        records = _fetch_theme_rows(
+            theme, symbols, tf, lookback_days, max(0, args.incomplete_retries), max(0.0, args.incomplete_wait)
+        )
 
         if not records:
             LOG.warning("No price records for theme=%s; skipping outputs.", theme)
