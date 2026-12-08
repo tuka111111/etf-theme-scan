@@ -66,19 +66,27 @@ def _load_series(master: Path, themes: Sequence[str]) -> Dict[str, pd.DataFrame]
     return series
 
 
-def _fwd(s: Optional[pd.DataFrame], date: str, n: int) -> Tuple[Optional[float], Optional[float]]:
+def _window(s: Optional[pd.DataFrame], date: str, n: int) -> Optional[Tuple[str, str, str]]:
+    """(entry close date, next-open date, exit date) for N bars after `date` on this series."""
     if s is None:
-        return None, None
+        return None
     idx = s.index[s["date"] == date]
-    if len(idx) == 0:
-        return None, None
+    if len(idx) == 0 or int(idx[0]) + n >= len(s):
+        return None
     i = int(idx[0])
-    if i + n >= len(s):
+    return s.at[i, "date"], s.at[i + 1, "date"], s.at[i + n, "date"]
+
+
+def _returns(s: Optional[pd.DataFrame], dates: Optional[Tuple[str, str, str]]) -> Tuple[Optional[float], Optional[float]]:
+    """close(d0) -> close(dn) and open(d1) -> close(dn) on this series, or None where a date has no bar."""
+    if s is None or dates is None:
         return None, None
-    c0, o1, cn = s.at[i, "close"], s.at[i + 1, "open"], s.at[i + n, "close"]
-    r_close = cn / c0 - 1.0 if c0 else None
-    r_open = cn / o1 - 1.0 if o1 else None
-    return r_close, r_open
+    by_date = s.set_index("date")
+    if not all(d in by_date.index for d in dates):
+        return None, None
+    d0, d1, dn = dates
+    c0, o1, cn = by_date.at[d0, "close"], by_date.at[d1, "open"], by_date.at[dn, "close"]
+    return (cn / c0 - 1.0 if c0 else None), (cn / o1 - 1.0 if o1 else None)
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -107,8 +115,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         for source, decision in sources.items():
             for bucket, sym, theme, score in _picks(decision):
                 for n in horizons:
-                    r_close, r_open = _fwd(series.get(sym), date, n)
-                    e_close, e_open = _fwd(series.get(theme), date, n)
+                    # The ETF is measured on the pick's own entry/exit dates, so excess compares one window.
+                    dates = _window(series.get(sym), date, n)
+                    r_close, r_open = _returns(series.get(sym), dates)
+                    e_close, e_open = _returns(series.get(theme), dates)
                     rows.append({
                         "source": source, "date": date, "bucket": bucket, "symbol": sym, "theme": theme,
                         "score_adjusted": score, "horizon": n,

@@ -198,7 +198,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     done = set()
     if compare_path.exists():
         with compare_path.open(encoding="utf-8") as fh:
-            done = {r["date"] for r in csv.DictReader(fh) if r.get("status") == "ok"}
+            done = {r["date"] for r in csv.DictReader(fh) if r.get("status") in ("ok", "no_original")}
 
     today = dt.date.today()
     span = (today - dt.date.fromisoformat(dates[0])).days
@@ -206,7 +206,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     lookback_1h_wanted = span + args.price_window_days + 10
     lookback_1h = min(lookback_1h_wanted, INTRADAY_MAX_LOOKBACK_DAYS)
 
-    master = Path(args.master) if args.master else run_dir / "master"
+    # A run keeps one price history: resuming reuses the master recorded by the first invocation.
+    recorded = _load_json(run_dir / "replay_meta.json").get("master")
+    master = Path(args.master).resolve() if args.master else Path(recorded) if recorded else run_dir.resolve() / "master"
+    if recorded and Path(recorded).resolve() != master.resolve():
+        raise SystemExit(f"run {run_id} was replayed on master {recorded}; refusing to resume on {master}")
     if not (master / "step2_prices").exists():
         _fetch_master(master, out_dir, themes, args.contracts, lookback_1d, lookback_1h, args.htf.upper())
     frames = _load_master(master, themes, tfs)
@@ -241,8 +245,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             work = run_dir / "work" / d
             if work.exists():
                 shutil.rmtree(work)
-            orig = _load_json(out_dir / "step6_decision" / "history" / f"decision_{d}.json")
+            orig_path = out_dir / "step6_decision" / "history" / f"decision_{d}.json"
+            orig = _load_json(orig_path)
             row = {"date": d, "status": "ok", "error": ""}
+            if not orig:
+                row.update(status="no_original", error=f"original decision missing or unreadable: {orig_path.name}")
+                LOG.warning("replay %s: %s", d, row["error"])
             try:
                 dec = _replay_one(work, master, frames, themes, d, args.htf.upper(), args.price_window_days,
                                   args.env_window_days, args.contracts, args.config_dir)

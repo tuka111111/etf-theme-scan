@@ -200,19 +200,21 @@ def _load_decision_history(history_dir: Path) -> pd.DataFrame:
             continue
         asof = doc.get("asof_date_utc")
         picks = doc.get("picks") or {}
-        groups = picks.values() if isinstance(picks, dict) else [picks]
-        for group in groups:
+        groups = picks.items() if isinstance(picks, dict) else [("", picks)]
+        for bucket, group in groups:
             for pick in group or []:
                 if not isinstance(pick, dict):
                     continue
                 flags = pick.get("flags") or []
+                # Step6's ENTER bucket is the BUY decision; some early files store action "ENTER" there.
+                action = "BUY" if str(bucket).upper() == "ENTER" else pick.get("action")
                 rows.append(
                     {
                         "asof_date": asof,
                         "symbol": pick.get("symbol"),
                         "theme": pick.get("theme"),
                         "score_total": pick.get("score_total"),
-                        "action": pick.get("action"),
+                        "action": action,
                         "flags": ";".join(flags) if isinstance(flags, list) else flags,
                         "env": pick.get("env"),
                     }
