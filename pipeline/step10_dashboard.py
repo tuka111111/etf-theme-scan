@@ -15,6 +15,8 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.append(str(ROOT))
 
+from pipeline.step10_freshness import freshness, warning_lines  # noqa: E402
+
 
 def _load_json(path: Path) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
     if not path.exists():
@@ -271,6 +273,10 @@ def main() -> None:
     deviation_7d = int(counts.get("deviation_7d", 0) or 0)
     unknown_symbol_days_7d = int(counts.get("unknown_symbol_days_7d", 0) or 0)
     no_trade_ignored_streak = int(counts.get("no_trade_ignored_streak", 0) or 0)
+
+    if selected_date == "latest":
+        for line in warning_lines(freshness(summary, alerts_path)):
+            st.error(line)
 
     header_cols = st.columns(3)
     header_cols[0].markdown(f"**asof_date_utc**: {asof_date}  \n**generated_at_utc**: {generated_at}")

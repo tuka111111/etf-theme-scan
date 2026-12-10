@@ -7,6 +7,8 @@ from typing import Any, Dict, Optional, Tuple
 
 import streamlit as st
 
+from pipeline.step10_freshness import freshness, warning_lines
+
 
 def _load_json(path: Path) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
     if not path.exists():
@@ -179,6 +181,10 @@ def render_daily_view(out_root: Path, selected_date: str, alerts_tail: int = 200
         warning_reason_text = "; ".join([str(x) for x in warning_reasons[:3] if str(x)])
     else:
         warning_reason_text = str(deviation.get("warning_reason", "") or "")
+
+    if not selected_date or selected_date == "latest":
+        for line in warning_lines(freshness(summary, daily_dir / "alerts.jsonl")):
+            st.error(line)
 
     header_cols = st.columns(3)
     header_cols[0].markdown(f"**asof_date_utc**: {asof_date}  \n**generated_at_utc**: {generated_at}")
