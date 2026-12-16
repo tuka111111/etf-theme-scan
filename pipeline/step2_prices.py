@@ -143,6 +143,58 @@ def _pending_incomplete(rows_by_sym: Dict[str, List[Dict]]) -> List[str]:
     return [sym for sym, rows in rows_by_sym.items() if newest and _incomplete_latest_date(rows) == newest]
 
 
+def _quote_close_bar(symbol: str, date_iso: str) -> Optional[Dict[str, float]]:
+    """OHLC for date_iso when Yahoo's daily bar has open/high/low but no close, taking the close from
+    the chart's regularMarketPrice. Only used when that price is stamped at or after 16:00 ET on the
+    same date (the regular session has closed) and lies within the bar's high/low; otherwise None."""
+    try:
+        import yfinance as yf  # type: ignore
+
+        ticker = yf.Ticker(symbol)
+        hist = ticker.history(period="5d", interval="1d", auto_adjust=False)
+        meta = ticker.history_metadata or {}
+    except Exception as e:
+        LOG.warning("Quote close lookup failed for %s: %s", symbol, e)
+        return None
+    if hist is None or hist.empty:
+        return None
+    bars = hist[[d.date().isoformat() == date_iso for d in hist.index]]
+    price, stamp = meta.get("regularMarketPrice"), meta.get("regularMarketTime")
+    if bars.empty or price is None or stamp is None:
+        return None
+    bar = bars.iloc[-1]
+    ohl = {k: float(bar[c]) for k, c in (("open", "Open"), ("high", "High"), ("low", "Low"))}
+    if any(math.isnan(v) for v in ohl.values()) or not math.isnan(float(bar["Close"])):
+        return None
+    closed_at = pd.Timestamp(stamp, unit="s", tz="UTC").tz_convert("America/New_York")
+    if closed_at.date().isoformat() != date_iso or closed_at.hour < 16:
+        return None
+    slack = 1e-4 * ohl["high"]  # Yahoo bars are float32; a close at the day's low can read just below it
+    if not ohl["low"] - slack <= float(price) <= ohl["high"] + slack:
+        return None
+    return {**ohl, "close": float(price)}
+
+
+def _fill_closes_from_quote(theme: str, tf: str, rows_by_sym: Dict[str, List[Dict]]) -> List[str]:
+    if tf != "1D":
+        return []
+    filled = []
+    for sym in _pending_incomplete(rows_by_sym):
+        latest = _latest_row(rows_by_sym[sym])
+        bar = _quote_close_bar(sym, latest["date"])
+        if bar is None:
+            continue
+        latest.update(bar, status="ok", error_reason="close_from_quote")
+        filled.append(sym)
+    if filled:
+        LOG.warning(
+            "Daily close missing from Yahoo bars; filled from quote regularMarketPrice theme=%s date=%s "
+            "symbols=%d (e.g. %s)",
+            theme, _latest_row(rows_by_sym[filled[0]])["date"], len(filled), ",".join(filled[:5]),
+        )
+    return filled
+
+
 def _fetch_theme_rows(
     theme: str, symbols: Sequence[str], tf: str, lookback_days: int, retries: int, wait_sec: float
 ) -> List[Dict]:
@@ -166,6 +218,7 @@ def _fetch_theme_rows(
                 )
                 continue
             rows_by_sym[sym] = fresh
+    _fill_closes_from_quote(theme, tf, rows_by_sym)
     still = _pending_incomplete(rows_by_sym)
     if still:
         LOG.warning(
